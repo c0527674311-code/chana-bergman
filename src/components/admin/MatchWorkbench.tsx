@@ -231,8 +231,10 @@ export function MatchWorkbench({
                   {relevantCount > rows.length && <> · מוצגות {rows.length}</>}
                 </>
               ) : fallback ? (
-                <span className="font-semibold text-amber-800">
-                  אף מועמדת לא עונה על הדרישה — אלה {rows.length} הקרובות ביותר מתוך {total} במאגר.
+                <span className="block rounded-xl bg-amber-50 px-4 py-3 text-[16px] font-bold text-amber-900 ring-1 ring-amber-300">
+                  {rows.length
+                    ? `אף מועמדת לא עונה על הדרישה בדיוק — אלה ${rows.length} הקרובות ביותר מתוך ${total} במאגר. הן לא מתאימות לדרישה כפי שנכתבה.`
+                    : `אף מועמדת לא עונה על הדרישה מתוך ${total} במאגר.`}
                 </span>
               ) : (
                 <>

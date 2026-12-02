@@ -1185,6 +1185,21 @@ function directLookup(candidates: Candidate[], text: string): MatchResult[] {
 }
 
 /** Rank the whole database against a pasted requirement, and keep the matches. */
+/**
+ * The closest few when nobody fits. The years she asked for still hold: a
+ * search for "2 שנות ניסיון" that found no one is not helped by showing the
+ * candidate with six, labelled as near.
+ */
+function nearest(ranked: MatchResult[], req: ExtractedRequirement): MatchResult[] {
+  return ranked
+    .filter(
+      (r) =>
+        r.years == null ||
+        ((req.maxYears == null || r.years <= req.maxYears) && (req.minYears == null || r.years + 0.5 >= req.minYears)),
+    )
+    .slice(0, 5);
+}
+
 export function matchCandidates(
   candidates: Candidate[],
   requirementText: string,
@@ -1229,7 +1244,7 @@ export function matchCandidates(
   const fallback = relevant.length === 0 && ranked.length > 0;
   return {
     requirement,
-    results: (fallback ? ranked.slice(0, 5) : relevant).slice(0, limit),
+    results: (fallback ? nearest(ranked, requirement) : relevant).slice(0, limit),
     relevantCount: relevant.length,
     fallback,
     lookup: false,

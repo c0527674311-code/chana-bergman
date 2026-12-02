@@ -48,6 +48,13 @@ const HEADINGS: [CvSection, RegExp][] = [
 type Heading = { section: CvSection; rest: string };
 
 /**
+ * "טכנולוגיות: COBOL, DB2" written under a job names what she used there. Read
+ * as a heading it turned that line, and every job after it, into a skills list,
+ * and "ניסיון בקובול" hid her.
+ */
+const JOB_DETAIL = /^[•*\-–—\s]*(טכנולוגיות|כלים(\s*וטכנולוגיות)?|סביבות\s*(עבודה|פיתוח)|technologies|tools(\s*(and|&)\s*technologies)?|tech(nical)?\s*stack)(?![\p{L}\p{N}])/iu;
+
+/**
  * The heading a line opens with, and whatever shares the line with it.
  *
  * Text pulled out of a two-column PDF puts the heading and the first entry on
@@ -68,7 +75,9 @@ function headingOf(line: string): Heading | null {
   // The heading alone on its line: "ניסיון תעסוקתי:" is a heading,
   // "בעלת 2 שנות ניסיון בפיתוח" is a sentence.
   if (clean.length <= 45 && (best.length / clean.length >= 0.45 || /[:：]\s*$/.test(clean))) {
-    return { section: best.section, rest: "" };
+    // "טכנולוגיות: COBOL" is short enough to land here; what follows the colon
+    // was thrown away, and the skill was in no section at all.
+    return { section: best.section, rest: /^\s*[:：]\s*(.*)$/.exec(after)?.[1] ?? "" };
   }
   // The heading, then a colon or a column gap, then the content.
   const gap = /^\s*[:：]\s*|^(?:\s{2,}|\t)\s*/.exec(after);
@@ -122,9 +131,13 @@ export function splitCvSections(text: string): CvSections {
   // תכנות: C, COBOL…" arrived as one line, so the skills list was read as part
   // of the job above it and a COBOL line in a skills list looked like a job.
   const lines = text.replace(/[•●▪◆‣]+/g, "\n").split("\n");
+  let previous = "";
   for (const line of lines) {
+    // Attached to the job above it: after a blank line it is a section of its own.
+    const jobDetail = current === "experience" && previous.trim() !== "" && JOB_DETAIL.test(line);
+    previous = line;
     const heading = headingOf(line);
-    if (heading) {
+    if (heading && !(jobDetail && heading.rest)) {
       current = heading.section;
       if (heading.rest) sections[current] += heading.rest + "\n";
       continue;
@@ -172,6 +185,31 @@ export const SECTION_LABEL: Record<CvSection, string> = {
  * years ago still said seven, and Chana needs today's number. "2022 – היום"
  * read in 2026 is four years.
  */
+/**
+ * Years written in one line of a CV: "2019", "06/19", "'19". Two-digit years
+ * are read only in a month/year or apostrophe form, so a bare "25" (a
+ * percentage, an age) is never a year.
+ */
+function yearsInLine(line: string, thisYear: number): number[] {
+  const out: number[] = (line.match(/(?:19|20)\d{2}/g) ?? []).map(Number);
+  for (const m of line.matchAll(/(?<![\d/.])(?:0?[1-9]|1[0-2])[/.](\d{2})(?![\d/.])|['׳’](\d{2})(?!\d)/g)) {
+    out.push(2000 + Number(m[1] ?? m[2]));
+  }
+  return out.filter((y) => y >= 1980 && y <= thisYear + 1);
+}
+
+/**
+ * The line (or two) of an entry that carries its dates. Usually the first
+ * line; when the company or title comes first and the dates sit under it, the
+ * second short line is read too.
+ */
+function entryHeader(entry: string, thisYear: number): string {
+  const lines = entry.split("\n").filter((l) => l.trim());
+  const first = lines[0] ?? "";
+  if (yearsInLine(first, thisYear).length || !lines[1] || lines[1].length > 70) return first;
+  return `${first} ${lines[1]}`;
+}
+
 // Study, a course or service written under the employment heading: none of it
 // is a job, whatever its dates say. A teaching post at a college is a job.
 const STUDY =
@@ -185,7 +223,6 @@ function notAJob(header: string): boolean {
 
 export function yearsFromExperience(experience: string, now = new Date()): number | null {
   const thisYear = now.getFullYear();
-  const YEAR = /(?:19|20)\d{2}/g;
   const ONGOING = /היום|כיום|הווה|present|current|now|עד\s*היום/i;
   // "2022 – נוכחי" is the common way to write it; only trusted in the header
   // line, since "המקום הנוכחי" in a description says nothing about dates.
@@ -201,13 +238,11 @@ export function yearsFromExperience(experience: string, now = new Date()): numbe
     // Only the entry's own header line carries its dates. A year mentioned
     // inside the description ("מערכת שעבדה מאז 2018", a course year) is not
     // when the job started, and counting it stretched people's seniority.
-    const header = entry.split("\n").find((l) => l.trim()) ?? "";
+    const header = entryHeader(entry, thisYear);
     // Unpaid, or study and national service written under the employment
     // heading: none of it is a job, whatever its dates say.
     if (notAJob(header)) continue;
-    const years = (header.match(YEAR) ?? [])
-      .map(Number)
-      .filter((y) => y >= 1980 && y <= thisYear + 1);
+    const years = yearsInLine(header, thisYear);
     if (!years.length) continue;
     const start = Math.min(...years);
     const ongoing = ONGOING.test(entry) || ONGOING_HEADER.test(header);
@@ -253,10 +288,10 @@ export function earliestWorkYear(experience: string, now = new Date()): number |
   const thisYear = now.getFullYear();
   let first: number | null = null;
   for (const entry of splitEntries(experience)) {
-    const header = entry.split("\n").find((l) => l.trim()) ?? "";
+    const header = entryHeader(entry, thisYear);
     if (notAJob(header)) continue;
-    for (const y of (header.match(/(?:19|20)\d{2}/g) ?? []).map(Number)) {
-      if (y >= 1980 && y <= thisYear + 1 && (first == null || y < first)) first = y;
+    for (const y of yearsInLine(header, thisYear)) {
+      if (first == null || y < first) first = y;
     }
   }
   return first;
